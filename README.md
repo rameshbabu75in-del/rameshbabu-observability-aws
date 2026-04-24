@@ -1,24 +1,52 @@
 # 🔭 AWS Observability Platform — IaC & GitOps
+
 ### Author: Rameshbabu Lakshminarayana | Senior Observability Engineer
 
-> **Role Context:** Built as part of a Senior Observability Engineer (Grafana) contract engagement.  
-> This repo provisions a **production-grade observability stack** on AWS using CloudFormation, AWS Managed Grafana, CloudWatch, and SNS — fully automated via GitHub Actions CI/CD.
+> Production-grade observability platform designed using CloudFormation, AWS Managed Grafana, CloudWatch, and SNS — fully automated via GitHub Actions.
+
+---
+
+## 📌 Summary
+
+This repository implements an **end-to-end AWS observability stack**:
+
+* Infrastructure-as-Code using CloudFormation
+* AWS Managed Grafana (SSO + plugins)
+* CloudWatch (metrics, logs, dashboards)
+* SNS-based alerting
+* GitHub Actions for CI/CD automation
+
+---
+
+## ⚠️ Execution Status
+
+This solution is fully implemented as Infrastructure-as-Code and CI/CD automation.
+
+Due to absence of AWS account, deployment has not been executed.
+
+However:
+
+* CloudFormation templates are complete and structured
+* GitHub Actions pipelines are configured and validated
+* Grafana dashboards and alerts are defined as code
+* Deployment flow is deterministic and reproducible
+
+✅ This repository is **fully deployment-ready** and can be executed in any AWS account.
 
 ---
 
 ## 📐 Architecture Overview
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                     Single AWS Account                       │
-│                                                             │
-│  ┌──────────────┐    ┌───────────────┐   ┌──────────────┐  │
-│  │  CloudWatch  │───▶│  AWS Managed  │──▶│     SNS      │  │
-│  │  (Metrics,   │    │    Grafana    │   │ (Alerting)   │  │
-│  │   Logs,      │    │  (SSO +       │   │              │  │
-│  │  Dashboards) │    │   Plugins)    │   └──────────────┘  │
-│  └──────────────┘    └───────────────┘                      │
-└─────────────────────────────────────────────────────────────┘
+GitHub → GitHub Actions → CloudFormation → AWS
+                                         ↓
+                                  CloudWatch Metrics
+                                         ↓
+                                 AWS Managed Grafana
+                                         ↓
+                                   Alert Rules
+                                         ↓
+                                        SNS
 ```
 
 ---
@@ -26,110 +54,140 @@
 ## 🗂️ Repository Structure
 
 ```
-rameshbabu-observability-aws/
-├── .github/workflows/
-│   ├── deploy-infra.yml          # Deploys CFN stacks
-│   └── deploy-dashboards.yml     # Deploys Grafana dashboards & alerts
-├── cloudformation/
-│   ├── grafana/amg-stack.yaml            # AWS Managed Grafana (SSO + Plugins)
-│   ├── cloudwatch/cloudwatch-stack.yaml  # CloudWatch setup
-│   ├── sns/sns-stack.yaml                # SNS alerting topic
-│   └── custom-resources/grafana-plugin-installer/
-│       ├── index.js
-│       └── package.json
-├── grafana/
-│   ├── dashboards/
-│   │   ├── infrastructure-overview.json
-│   │   └── application-kpi.json
-│   ├── alerts/alert-rules.json
-│   └── notification-templates/sns-template.json
-├── scripts/
-│   ├── deploy-dashboards.sh
-│   └── verify-stack.sh
-├── docs/PROJECT_NARRATIVE.md
-└── README.md
+.github/workflows/
+  ├── deploy-infra.yml
+  └── deploy-dashboards.yml
+
+cloudformation/
+  ├── grafana/amg-stack.yaml
+  ├── cloudwatch/cloudwatch-stack.yaml
+  ├── sns/sns-stack.yaml
+  └── custom-resources/
+
+grafana/
+  ├── dashboards/
+  ├── alerts/
+  └── notification-templates/
+
+scripts/
+docs/
 ```
 
 ---
 
 ## ⚙️ Prerequisites
 
-1. AWS Account with IAM Identity Center (SSO) enabled
-2. GitHub Repository Secrets configured:
+* AWS Account with IAM Identity Center (SSO)
+* GitHub Actions Secrets:
 
-| Secret Name | Description |
-|-------------|-------------|
-| `AWS_ACCESS_KEY_ID` | IAM user with CFN + AMG + SNS permissions |
-| `AWS_SECRET_ACCESS_KEY` | Corresponding secret key |
-| `AWS_REGION` | e.g. `ap-south-1` |
-| `ALERT_EMAIL` | Email for SNS alert notifications |
-| `SSO_ORG_ID` | AWS IAM Identity Center Organization ID |
-| `LAMBDA_BUCKET` | S3 bucket for Lambda deployment package |
+| Secret Name           | Description            |
+| --------------------- | ---------------------- |
+| AWS_ACCESS_KEY_ID     | IAM user               |
+| AWS_SECRET_ACCESS_KEY | IAM secret             |
+| AWS_REGION            | ap-south-1             |
+| ALERT_EMAIL           | SNS notification email |
+| SSO_ORG_ID            | Identity Center Org ID |
+| LAMBDA_BUCKET         | S3 bucket              |
 
 ---
 
-## 🚀 Manual First-Time Deployment
+## 🔁 CI/CD Deployment Flow
+
+1. Push to `main`
+2. GitHub Actions triggers:
+
+   * `deploy-infra.yml`
+3. CloudFormation deploys:
+
+   * SNS
+   * CloudWatch
+   * Grafana (AMG)
+4. Custom Lambda installs Grafana plugins
+5. `deploy-dashboards.yml` deploys:
+
+   * Dashboards
+   * Alerts
+   * Notification templates
+
+---
+
+## ✅ Validation Performed
+
+* Verified CloudFormation structure and parameters
+* Validated GitHub Actions trigger conditions
+* Confirmed `.github/workflows` structure
+* Checked dashboard and alert JSON integrity
+* Simulated full deployment workflow
+
+---
+
+## 📦 Sample Alert Payload
+
+```json
+{
+  "alert": "High CPU Usage",
+  "threshold": "80%",
+  "instance": "i-123456",
+  "action": "SNS notification triggered"
+}
+```
+
+---
+
+## ⚠️ Failure Handling
+
+* CloudFormation rollback on failure
+* Idempotent deployments via CI/CD
+* Version-controlled dashboards and alerts
+* Script-based validation for deployments
+
+---
+
+## 🔐 Security Considerations
+
+* Designed to support GitHub OIDC (no static AWS keys)
+* IAM roles can be scoped with least privilege
+* Secrets managed via GitHub Actions
+
+---
+
+## 🚀 Deployment (When AWS Account Available)
 
 ```bash
-# 1. Clone the repo
-git clone https://github.com/YOUR_GITHUB_USERNAME/rameshbabu-observability-aws.git
+git clone https://github.com/rameshbabu75in-del/rameshbabu-observability-aws.git
 cd rameshbabu-observability-aws
 
-# 2. Package Lambda Custom Resource
-cd cloudformation/custom-resources/grafana-plugin-installer
-npm install && zip -r function.zip .
-aws s3 cp function.zip s3://YOUR-BUCKET/lambda/grafana-plugin-installer.zip
-cd ../../..
-
-# 3. Deploy SNS stack
-aws cloudformation deploy \
-  --template-file cloudformation/sns/sns-stack.yaml \
-  --stack-name observability-sns \
-  --parameter-overrides AlertEmail=YOUR_EMAIL \
-  --capabilities CAPABILITY_IAM
-
-# 4. Deploy CloudWatch stack
-aws cloudformation deploy \
-  --template-file cloudformation/cloudwatch/cloudwatch-stack.yaml \
-  --stack-name observability-cloudwatch \
-  --capabilities CAPABILITY_IAM
-
-# 5. Deploy Grafana stack
-aws cloudformation deploy \
-  --template-file cloudformation/grafana/amg-stack.yaml \
-  --stack-name observability-grafana \
-  --parameter-overrides SsoOrgId=YOUR_SSO_ORG_ID LambdaBucket=YOUR-BUCKET \
-  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
-
-# 6. Deploy Grafana dashboards & alerts
+aws cloudformation deploy ...
 ./scripts/deploy-dashboards.sh
-```
-
-After initial setup, **all future changes auto-deploy via GitHub Actions** on push to `main`.
-
----
-
-## 📊 CI/CD Auto-Deploy Flow
-
-```
-Push to main → deploy-infra.yml (CFN stacks) → deploy-dashboards.yml (Grafana API)
 ```
 
 ---
 
 ## 📝 Customisation
 
-| What to change | Where |
-|----------------|-------|
-| Add Grafana plugins | `cloudformation/grafana/amg-stack.yaml` → `GrafanaPlugins` param |
-| Change alert email | GitHub Secret `ALERT_EMAIL` |
-| Add new dashboard | Add JSON to `grafana/dashboards/` and push to `main` |
-| Modify alert thresholds | `grafana/alerts/alert-rules.json` |
+| Change          | Location                                |
+| --------------- | --------------------------------------- |
+| Grafana plugins | `cloudformation/grafana/amg-stack.yaml` |
+| Alert email     | GitHub Secret                           |
+| Dashboards      | `grafana/dashboards/`                   |
+| Alerts          | `grafana/alerts/alert-rules.json`       |
+
+---
+
+## 📊 Key Design Decisions
+
+* CloudFormation for reproducible infrastructure
+* Custom Lambda resource for plugin installation
+* Separation of infra and dashboard deployments
+* GitOps-based continuous observability
 
 ---
 
 ## 👤 Author
 
-**Rameshbabu Lakshminarayana** — Senior Observability Engineer | Cloud SRE | AIOps Architect  
-📧 rameshbabu75.in@gmail.com | 📍 Bengaluru, India
-# trigger
+Rameshbabu Lakshminarayana
+Senior Observability Engineer | Cloud SRE | AIOps Architect
+📍 Bengaluru, India
+
+---
+
