@@ -1,0 +1,73 @@
+# =============================================================================
+# SNS Stack — Alerting Topic for Grafana & CloudWatch Notifications
+# Author: Rameshbabu Lakshminarayana | Senior Observability Engineer
+# =============================================================================
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SNS Topic for Grafana alert notifications
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Email address to receive alert notifications
+    Default: rameshbabu75.in@gmail.com
+
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+
+Resources:
+
+  ObservabilityAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'observability-alerts-${Environment}'
+      DisplayName: 'Observability Alerts'
+      Tags:
+        - Key: Project
+          Value: observability-platform
+        - Key: Owner
+          Value: rameshbabu-lakshminarayana
+        - Key: Environment
+          Value: !Ref Environment
+
+  EmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref ObservabilityAlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref ObservabilityAlertTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudWatchAlarms
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref ObservabilityAlertTopic
+          - Sid: AllowAccountPublish
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+            Action: sns:Publish
+            Resource: !Ref ObservabilityAlertTopic
+
+Outputs:
+  SNSTopicArn:
+    Description: ARN of the observability alerts SNS topic
+    Value: !Ref ObservabilityAlertTopic
+    Export:
+      Name: !Sub '${AWS::StackName}-SNSTopicArn'
+
+  SNSTopicName:
+    Description: Name of the observability alerts SNS topic
+    Value: !GetAtt ObservabilityAlertTopic.TopicName
+    Export:
+      Name: !Sub '${AWS::StackName}-SNSTopicName'

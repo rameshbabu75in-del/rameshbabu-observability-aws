@@ -1,0 +1,13 @@
+{
+  "name": "grafana-plugin-installer",
+  "version": "1.0.0",
+  "description": "CloudFormation Custom Resource Lambda — installs Grafana plugins on AWS Managed Grafana workspace",
+  "author": "Rameshbabu Lakshminarayana",
+  "main": "index.js",
+  "dependencies": {
+    "@aws-sdk/client-grafana": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

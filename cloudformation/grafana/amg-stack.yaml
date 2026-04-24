@@ -1,0 +1,193 @@
+# =============================================================================
+# AWS Managed Grafana Stack
+# Author: Rameshbabu Lakshminarayana | Senior Observability Engineer
+#
+# Provisions:
+#   - AMG Workspace with SSO (IAM Identity Center) integration
+#   - IAM Role for Grafana service
+#   - Lambda Custom Resource for plugin installation
+#   - CloudWatch as data source
+# =============================================================================
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AWS Managed Grafana workspace with SSO, CloudWatch data source, and plugin installer
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+
+  SsoOrgId:
+    Type: String
+    Description: AWS IAM Identity Center Organization ID (find in IAM Identity Center console)
+
+  GrafanaPlugins:
+    Type: String
+    Default: 'grafana-clock-panel,grafana-piechart-panel,grafana-worldmap-panel,vonage-status-panel,natel-discrete-panel'
+    Description: Comma-separated list of Grafana plugin IDs to install
+
+  LambdaBucket:
+    Type: String
+    Description: S3 bucket containing the Lambda deployment package
+
+  LambdaKey:
+    Type: String
+    Default: 'lambda/grafana-plugin-installer.zip'
+    Description: S3 key for Lambda zip file
+
+Resources:
+
+  # ── IAM Role for AMG Workspace ───────────────────────────────────────────────
+  GrafanaWorkspaceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'AMG-WorkspaceRole-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: grafana.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonGrafanaCloudWatchAccess
+      Policies:
+        - PolicyName: GrafanaCloudWatchExtended
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarmsForMetric
+                  - cloudwatch:DescribeAlarmHistory
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListMetrics
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:GetInsightRuleReport
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:GetLogGroupFields
+                  - logs:StartQuery
+                  - logs:StopQuery
+                  - logs:GetQueryResults
+                  - logs:GetLogEvents
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Sub 'arn:aws:sns:${AWS::Region}:${AWS::AccountId}:observability-alerts-${Environment}'
+      Tags:
+        - Key: Project
+          Value: observability-platform
+        - Key: Owner
+          Value: rameshbabu-lakshminarayana
+
+  # ── AWS Managed Grafana Workspace ────────────────────────────────────────────
+  GrafanaWorkspace:
+    Type: AWS::Grafana::Workspace
+    Properties:
+      Name: !Sub 'observability-grafana-${Environment}'
+      Description: !Sub 'Production observability Grafana workspace — ${Environment} | Managed by Rameshbabu Lakshminarayana'
+      AccountAccessType: CURRENT_ACCOUNT
+      AuthenticationProviders:
+        - AWS_SSO
+      PermissionType: SERVICE_MANAGED
+      RoleArn: !GetAtt GrafanaWorkspaceRole.Arn
+      DataSources:
+        - CLOUDWATCH
+        - PROMETHEUS
+      NotificationDestinations:
+        - SNS
+      OrganizationalUnits: []
+      GrafanaVersion: '10.4'
+      Tags:
+        Project: observability-platform
+        Owner: rameshbabu-lakshminarayana
+        Environment: !Ref Environment
+
+  # ── IAM Role for Lambda Custom Resource ─────────────────────────────────────
+  PluginInstallerLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'GrafanaPluginInstallerRole-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: GrafanaWorkspaceAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - grafana:UpdateWorkspaceConfiguration
+                  - grafana:DescribeWorkspace
+                  - grafana:DescribeWorkspaceConfiguration
+                Resource: !Sub 'arn:aws:grafana:${AWS::Region}:${AWS::AccountId}:/workspaces/*'
+
+  # ── Lambda Function — Plugin Installer ───────────────────────────────────────
+  PluginInstallerLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'grafana-plugin-installer-${Environment}'
+      Description: 'CFN Custom Resource: installs plugins on AWS Managed Grafana workspace'
+      Runtime: nodejs18.x
+      Handler: index.handler
+      Role: !GetAtt PluginInstallerLambdaRole.Arn
+      Timeout: 120
+      Code:
+        S3Bucket: !Ref LambdaBucket
+        S3Key: !Ref LambdaKey
+      Environment:
+        Variables:
+          ENVIRONMENT: !Ref Environment
+      Tags:
+        - Key: Project
+          Value: observability-platform
+        - Key: Owner
+          Value: rameshbabu-lakshminarayana
+
+  # ── Custom Resource — Invoke Plugin Installer ─────────────────────────────────
+  GrafanaPluginInstaller:
+    Type: Custom::GrafanaPluginInstaller
+    DependsOn: GrafanaWorkspace
+    Properties:
+      ServiceToken: !GetAtt PluginInstallerLambda.Arn
+      WorkspaceId: !Ref GrafanaWorkspace
+      Plugins: !Ref GrafanaPlugins
+      # Changing this forces reinstall on stack update
+      Version: '1.0.0'
+
+Outputs:
+  GrafanaWorkspaceId:
+    Description: AWS Managed Grafana Workspace ID
+    Value: !Ref GrafanaWorkspace
+    Export:
+      Name: !Sub '${AWS::StackName}-WorkspaceId'
+
+  GrafanaEndpoint:
+    Description: Grafana workspace HTTPS endpoint
+    Value: !Sub 'https://${GrafanaWorkspace}.grafana-workspace.${AWS::Region}.amazonaws.com'
+    Export:
+      Name: !Sub '${AWS::StackName}-Endpoint'
+
+  GrafanaRoleArn:
+    Description: IAM Role ARN used by Grafana workspace
+    Value: !GetAtt GrafanaWorkspaceRole.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-RoleArn'
+
+  InstalledPlugins:
+    Description: Plugins installed on this workspace
+    Value: !GetAtt GrafanaPluginInstaller.InstalledPlugins

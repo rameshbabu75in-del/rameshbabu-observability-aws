@@ -1,0 +1,295 @@
+{
+  "title": "Infrastructure Overview — Rameshbabu Observability Platform",
+  "uid": "ramesh-infra-overview",
+  "description": "Infrastructure health dashboard — EC2, CloudWatch metrics, error rates | Author: Rameshbabu Lakshminarayana",
+  "tags": ["infrastructure", "cloudwatch", "observability", "rameshbabu"],
+  "timezone": "Asia/Kolkata",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-3h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "custom",
+        "current": { "value": "prod", "text": "prod" },
+        "options": [
+          { "value": "prod", "text": "prod", "selected": true },
+          { "value": "staging", "text": "staging" },
+          { "value": "dev", "text": "dev" }
+        ]
+      },
+      {
+        "name": "region",
+        "label": "AWS Region",
+        "type": "custom",
+        "current": { "value": "ap-south-1", "text": "ap-south-1" },
+        "options": [
+          { "value": "ap-south-1", "text": "ap-south-1", "selected": true },
+          { "value": "us-east-1", "text": "us-east-1" }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Deployments",
+        "enable": true,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "type": "dashboard",
+        "iconColor": "blue"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 3 },
+      "options": {
+        "mode": "markdown",
+        "content": "# 🔭 Infrastructure Observability — `${environment}` Environment\n> **Author:** Rameshbabu Lakshminarayana | Senior Observability Engineer | **Region:** `${region}` | **Refresh:** 30s\n> _Powered by AWS Managed Grafana + CloudWatch_"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Error Rate (5m)",
+      "gridPos": { "x": 0, "y": 3, "w": 6, "h": 4 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 3 },
+              { "color": "red", "value": 10 }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "orientation": "auto", "textMode": "auto", "colorMode": "background" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "ApplicationErrorCount",
+          "statistics": ["Sum"],
+          "period": "300",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "P99 Latency (ms)",
+      "gridPos": { "x": 6, "y": 3, "w": 6, "h": 4 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1000 },
+              { "color": "red", "value": 2000 }
+            ]
+          },
+          "unit": "ms"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "RequestLatencyMs",
+          "statistics": ["p99"],
+          "period": "300",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Avg CPU Utilisation",
+      "gridPos": { "x": 12, "y": 3, "w": 6, "h": 4 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 60 },
+              { "color": "red", "value": 80 }
+            ]
+          },
+          "unit": "percent"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "AWS/EC2",
+          "metricName": "CPUUtilization",
+          "statistics": ["Average"],
+          "period": "300",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Warning Count (5m)",
+      "gridPos": { "x": 18, "y": 3, "w": 6, "h": 4 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 5 },
+              { "color": "red", "value": 20 }
+            ]
+          }
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "ApplicationWarningCount",
+          "statistics": ["Sum"],
+          "period": "300",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Application Error Rate Over Time",
+      "gridPos": { "x": 0, "y": 7, "w": 12, "h": 8 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "fixedColor": "#d62728", "mode": "fixed" },
+          "custom": { "lineWidth": 2, "fillOpacity": 15 },
+          "unit": "short"
+        }
+      },
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "legend": { "displayMode": "list", "placement": "bottom" }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "ApplicationErrorCount",
+          "statistics": ["Sum"],
+          "period": "300",
+          "refId": "A",
+          "alias": "Error Count"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Request Latency — P50 / P99",
+      "gridPos": { "x": 12, "y": 7, "w": 12, "h": 8 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "lineWidth": 2 },
+          "unit": "ms"
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "P50" }, "properties": [{ "id": "color", "value": { "fixedColor": "#2ca02c", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "P99" }, "properties": [{ "id": "color", "value": { "fixedColor": "#d62728", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "RequestLatencyMs",
+          "statistics": ["p50"],
+          "period": "300",
+          "refId": "A",
+          "alias": "P50"
+        },
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "RequestLatencyMs",
+          "statistics": ["p99"],
+          "period": "300",
+          "refId": "B",
+          "alias": "P99"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "EC2 CPU Utilisation",
+      "gridPos": { "x": 0, "y": 15, "w": 12, "h": 8 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "fixedColor": "#1f77b4", "mode": "fixed" },
+          "custom": { "lineWidth": 2, "fillOpacity": 10 },
+          "unit": "percent",
+          "max": 100
+        }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "AWS/EC2",
+          "metricName": "CPUUtilization",
+          "statistics": ["Average"],
+          "period": "300",
+          "refId": "A",
+          "alias": "CPU %"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "Recent Error Logs",
+      "gridPos": { "x": 12, "y": 15, "w": 12, "h": 8 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "options": { "showTime": true, "showLabels": false, "sortOrder": "Descending", "dedupStrategy": "none" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "queryMode": "Logs",
+          "logGroupNames": ["/observability/${environment}/observability-app/application"],
+          "expression": "fields @timestamp, @message | filter @message like /ERROR/ | sort @timestamp desc | limit 50",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

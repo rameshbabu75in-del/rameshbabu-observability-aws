@@ -1,0 +1,11 @@
+{
+  "name": "SNS-Observability-Alerts",
+  "type": "sns",
+  "settings": {
+    "topic": "__SNS_ARN__",
+    "authProvider": "default",
+    "region": "__AWS_REGION__",
+    "messageType": "notifications"
+  },
+  "disableResolveMessage": false
+}

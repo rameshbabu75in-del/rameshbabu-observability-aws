@@ -1,0 +1,274 @@
+# =============================================================================
+# CloudWatch Observability Stack
+# Author: Rameshbabu Lakshminarayana | Senior Observability Engineer
+# Provisions: Log Groups, Metric Filters, Custom Namespace, CW Dashboard, Alarms
+# =============================================================================
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CloudWatch observability setup — log groups, metric filters, dashboard, and alarms
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+
+  ApplicationName:
+    Type: String
+    Default: observability-app
+    Description: Name of the application being monitored
+
+  SNSTopicArn:
+    Type: String
+    Description: ARN of the SNS topic for alarm notifications
+    # Import from SNS stack output or pass directly
+
+  CPUAlarmThreshold:
+    Type: Number
+    Default: 80
+    Description: CPU utilisation % threshold for alarm
+
+  ErrorRateThreshold:
+    Type: Number
+    Default: 5
+    Description: Application error count threshold per 5-minute period
+
+Resources:
+
+  # ── Log Groups ───────────────────────────────────────────────────────────────
+  ApplicationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/observability/${Environment}/${ApplicationName}/application'
+      RetentionInDays: 30
+      Tags:
+        - Key: Project
+          Value: observability-platform
+        - Key: Owner
+          Value: rameshbabu-lakshminarayana
+
+  InfrastructureLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/observability/${Environment}/${ApplicationName}/infrastructure'
+      RetentionInDays: 14
+      Tags:
+        - Key: Project
+          Value: observability-platform
+
+  # ── Metric Filters — parse app errors from logs ─────────────────────────────
+  ErrorMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: ApplicationLogGroup
+    Properties:
+      LogGroupName: !Sub '/observability/${Environment}/${ApplicationName}/application'
+      FilterName: ApplicationErrors
+      FilterPattern: '[timestamp, requestId, level="ERROR", ...]'
+      MetricTransformations:
+        - MetricNamespace: !Sub 'ObservabilityPlatform/${Environment}'
+          MetricName: ApplicationErrorCount
+          MetricValue: '1'
+          DefaultValue: 0
+          Unit: Count
+
+  LatencyMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: ApplicationLogGroup
+    Properties:
+      LogGroupName: !Sub '/observability/${Environment}/${ApplicationName}/application'
+      FilterName: ApplicationLatency
+      FilterPattern: '[timestamp, requestId, level, message, latency]'
+      MetricTransformations:
+        - MetricNamespace: !Sub 'ObservabilityPlatform/${Environment}'
+          MetricName: RequestLatencyMs
+          MetricValue: '$latency'
+          DefaultValue: 0
+          Unit: Milliseconds
+
+  WarningMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: ApplicationLogGroup
+    Properties:
+      LogGroupName: !Sub '/observability/${Environment}/${ApplicationName}/application'
+      FilterName: ApplicationWarnings
+      FilterPattern: '[timestamp, requestId, level="WARN", ...]'
+      MetricTransformations:
+        - MetricNamespace: !Sub 'ObservabilityPlatform/${Environment}'
+          MetricName: ApplicationWarningCount
+          MetricValue: '1'
+          DefaultValue: 0
+          Unit: Count
+
+  # ── CloudWatch Alarms ────────────────────────────────────────────────────────
+  HighErrorRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Environment}-${ApplicationName}-HighErrorRate'
+      AlarmDescription: !Sub 'Application error rate exceeded ${ErrorRateThreshold} errors/5min'
+      Namespace: !Sub 'ObservabilityPlatform/${Environment}'
+      MetricName: ApplicationErrorCount
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: !Ref ErrorRateThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref SNSTopicArn
+      OKActions:
+        - !Ref SNSTopicArn
+      Tags:
+        - Key: Project
+          Value: observability-platform
+
+  HighLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Environment}-${ApplicationName}-HighLatency'
+      AlarmDescription: 'P99 request latency exceeded 2000ms'
+      Namespace: !Sub 'ObservabilityPlatform/${Environment}'
+      MetricName: RequestLatencyMs
+      ExtendedStatistic: p99
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 2000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref SNSTopicArn
+      Tags:
+        - Key: Project
+          Value: observability-platform
+
+  HighCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Environment}-${ApplicationName}-HighCPU'
+      AlarmDescription: !Sub 'CPU utilisation exceeded ${CPUAlarmThreshold}%'
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: !Ref CPUAlarmThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref SNSTopicArn
+      Tags:
+        - Key: Project
+          Value: observability-platform
+
+  # ── CloudWatch Dashboard ─────────────────────────────────────────────────────
+  ObservabilityDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub '${Environment}-${ApplicationName}-Observability'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "text",
+              "x": 0, "y": 0, "width": 24, "height": 2,
+              "properties": {
+                "markdown": "# 🔭 Observability Dashboard — ${Environment}\n**Application:** ${ApplicationName} | **Owner:** Rameshbabu Lakshminarayana | **Region:** ${AWS::Region}"
+              }
+            },
+            {
+              "type": "alarm",
+              "x": 0, "y": 2, "width": 24, "height": 2,
+              "properties": {
+                "title": "🚨 Active Alarms",
+                "alarms": [
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${Environment}-${ApplicationName}-HighErrorRate",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${Environment}-${ApplicationName}-HighLatency",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${Environment}-${ApplicationName}-HighCPU"
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0, "y": 4, "width": 8, "height": 6,
+              "properties": {
+                "title": "Application Error Rate",
+                "view": "timeSeries",
+                "stacked": false,
+                "metrics": [
+                  ["ObservabilityPlatform/${Environment}", "ApplicationErrorCount", {"stat": "Sum", "period": 300, "color": "#d62728"}]
+                ],
+                "period": 300,
+                "yAxis": {"left": {"min": 0}},
+                "annotations": {
+                  "horizontal": [{"value": ${ErrorRateThreshold}, "label": "Threshold", "color": "#ff7f0e"}]
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "x": 8, "y": 4, "width": 8, "height": 6,
+              "properties": {
+                "title": "Request Latency (P50 / P99)",
+                "view": "timeSeries",
+                "metrics": [
+                  ["ObservabilityPlatform/${Environment}", "RequestLatencyMs", {"stat": "p50", "period": 300, "label": "P50", "color": "#2ca02c"}],
+                  ["ObservabilityPlatform/${Environment}", "RequestLatencyMs", {"stat": "p99", "period": 300, "label": "P99", "color": "#d62728"}]
+                ],
+                "period": 300,
+                "yAxis": {"left": {"min": 0}}
+              }
+            },
+            {
+              "type": "metric",
+              "x": 16, "y": 4, "width": 8, "height": 6,
+              "properties": {
+                "title": "EC2 CPU Utilisation",
+                "view": "timeSeries",
+                "metrics": [
+                  ["AWS/EC2", "CPUUtilization", {"stat": "Average", "period": 300, "color": "#1f77b4"}]
+                ],
+                "period": 300,
+                "annotations": {
+                  "horizontal": [{"value": ${CPUAlarmThreshold}, "label": "Threshold", "color": "#ff7f0e"}]
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0, "y": 10, "width": 12, "height": 6,
+              "properties": {
+                "title": "Warning Count",
+                "view": "timeSeries",
+                "metrics": [
+                  ["ObservabilityPlatform/${Environment}", "ApplicationWarningCount", {"stat": "Sum", "period": 300, "color": "#ff7f0e"}]
+                ],
+                "period": 300
+              }
+            },
+            {
+              "type": "log",
+              "x": 12, "y": 10, "width": 12, "height": 6,
+              "properties": {
+                "title": "Recent Error Logs",
+                "query": "SOURCE '/observability/${Environment}/${ApplicationName}/application' | fields @timestamp, @message | filter @message like /ERROR/ | sort @timestamp desc | limit 20",
+                "region": "${AWS::Region}",
+                "view": "table"
+              }
+            }
+          ]
+        }
+
+Outputs:
+  DashboardURL:
+    Description: CloudWatch Dashboard URL
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${Environment}-${ApplicationName}-Observability'
+
+  ApplicationLogGroupName:
+    Description: Application Log Group Name
+    Value: !Ref ApplicationLogGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-AppLogGroup'
+
+  MetricNamespace:
+    Description: Custom CloudWatch metric namespace
+    Value: !Sub 'ObservabilityPlatform/${Environment}'
+    Export:
+      Name: !Sub '${AWS::StackName}-MetricNamespace'

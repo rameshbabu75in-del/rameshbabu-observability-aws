@@ -1,0 +1,190 @@
+# =============================================================================
+# GitHub Actions — Grafana Dashboard & Alert Deployment
+# Author: Rameshbabu Lakshminarayana | Senior Observability Engineer
+#
+# Auto-deploys dashboards and alert rules to AWS Managed Grafana via API
+# Runs after infrastructure deploy OR on changes to grafana/** files
+# =============================================================================
+name: Deploy Grafana Dashboards & Alerts
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'grafana/**'
+      - '.github/workflows/deploy-dashboards.yml'
+  workflow_run:
+    workflows: ["Deploy Infrastructure (CloudFormation)"]
+    types: [completed]
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ${{ secrets.AWS_REGION }}
+  ENVIRONMENT: prod
+
+jobs:
+  deploy-dashboards:
+    name: Deploy Dashboards & Alerts to Grafana
+    runs-on: ubuntu-latest
+    # Only run if infra workflow succeeded (if triggered by it)
+    if: ${{ github.event.workflow_run.conclusion != 'failure' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # ── Get Grafana workspace details from CFN outputs ──────────────────────
+      - name: Get Grafana Workspace Info
+        id: grafana_info
+        run: |
+          STACK_NAME="observability-grafana-${{ env.ENVIRONMENT }}"
+          
+          ENDPOINT=$(aws cloudformation describe-stacks \
+            --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].Outputs[?OutputKey==`GrafanaEndpoint`].OutputValue' \
+            --output text)
+          
+          WORKSPACE_ID=$(aws cloudformation describe-stacks \
+            --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].Outputs[?OutputKey==`GrafanaWorkspaceId`].OutputValue' \
+            --output text)
+          
+          SNS_ARN=$(aws cloudformation describe-stacks \
+            --stack-name "observability-sns-${{ env.ENVIRONMENT }}" \
+            --query 'Stacks[0].Outputs[?OutputKey==`SNSTopicArn`].OutputValue' \
+            --output text)
+
+          echo "endpoint=$ENDPOINT" >> $GITHUB_OUTPUT
+          echo "workspace_id=$WORKSPACE_ID" >> $GITHUB_OUTPUT
+          echo "sns_arn=$SNS_ARN" >> $GITHUB_OUTPUT
+          echo "Grafana: $ENDPOINT | Workspace: $WORKSPACE_ID"
+
+      # ── Create Grafana API key via AMG ─────────────────────────────────────
+      - name: Create Grafana API Key
+        id: api_key
+        run: |
+          WORKSPACE_ID="${{ steps.grafana_info.outputs.workspace_id }}"
+          
+          KEY_RESPONSE=$(aws grafana create-workspace-api-key \
+            --key-name "github-actions-deploy-${{ github.run_id }}" \
+            --key-role ADMIN \
+            --seconds-to-live 3600 \
+            --workspace-id "$WORKSPACE_ID" \
+            --output json)
+          
+          API_KEY=$(echo "$KEY_RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin)['key'])")
+          echo "::add-mask::$API_KEY"
+          echo "api_key=$API_KEY" >> $GITHUB_OUTPUT
+
+      # ── Create SNS contact point in Grafana ───────────────────────────────
+      - name: Create SNS Contact Point
+        run: |
+          GRAFANA_URL="${{ steps.grafana_info.outputs.endpoint }}"
+          SNS_ARN="${{ steps.grafana_info.outputs.sns_arn }}"
+          REGION="${{ env.AWS_REGION }}"
+          
+          CONTACT_POINT=$(cat grafana/notification-templates/sns-template.json | \
+            sed "s|__SNS_ARN__|$SNS_ARN|g" | \
+            sed "s|__AWS_REGION__|$REGION|g")
+          
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "$GRAFANA_URL/api/v1/provisioning/contact-points" \
+            -H "Authorization: Bearer ${{ steps.api_key.outputs.api_key }}" \
+            -H "Content-Type: application/json" \
+            -d "$CONTACT_POINT")
+          
+          echo "Contact point creation status: $HTTP_STATUS"
+          if [[ "$HTTP_STATUS" != "200" && "$HTTP_STATUS" != "202" && "$HTTP_STATUS" != "409" ]]; then
+            echo "Failed to create contact point (status $HTTP_STATUS)"
+            exit 1
+          fi
+
+      # ── Deploy dashboards ─────────────────────────────────────────────────
+      - name: Deploy Infrastructure Overview Dashboard
+        run: |
+          GRAFANA_URL="${{ steps.grafana_info.outputs.endpoint }}"
+          DASHBOARD_PAYLOAD=$(cat <<EOF
+          {
+            "dashboard": $(cat grafana/dashboards/infrastructure-overview.json),
+            "overwrite": true,
+            "folderId": 0,
+            "message": "Auto-deployed by GitHub Actions — run ${{ github.run_id }}"
+          }
+          EOF
+          )
+          HTTP_STATUS=$(curl -s -o /tmp/dash_response.json -w "%{http_code}" \
+            -X POST "$GRAFANA_URL/api/dashboards/db" \
+            -H "Authorization: Bearer ${{ steps.api_key.outputs.api_key }}" \
+            -H "Content-Type: application/json" \
+            -d "$DASHBOARD_PAYLOAD")
+          echo "Infrastructure dashboard status: $HTTP_STATUS"
+          cat /tmp/dash_response.json
+
+      - name: Deploy Application KPI Dashboard
+        run: |
+          GRAFANA_URL="${{ steps.grafana_info.outputs.endpoint }}"
+          DASHBOARD_PAYLOAD=$(cat <<EOF
+          {
+            "dashboard": $(cat grafana/dashboards/application-kpi.json),
+            "overwrite": true,
+            "folderId": 0,
+            "message": "Auto-deployed by GitHub Actions — run ${{ github.run_id }}"
+          }
+          EOF
+          )
+          HTTP_STATUS=$(curl -s -o /tmp/app_response.json -w "%{http_code}" \
+            -X POST "$GRAFANA_URL/api/dashboards/db" \
+            -H "Authorization: Bearer ${{ steps.api_key.outputs.api_key }}" \
+            -H "Content-Type: application/json" \
+            -d "$DASHBOARD_PAYLOAD")
+          echo "Application KPI dashboard status: $HTTP_STATUS"
+
+      # ── Deploy alert rules ────────────────────────────────────────────────
+      - name: Deploy Grafana Alert Rules
+        run: |
+          GRAFANA_URL="${{ steps.grafana_info.outputs.endpoint }}"
+          SNS_ARN="${{ steps.grafana_info.outputs.sns_arn }}"
+          REGION="${{ env.AWS_REGION }}"
+          
+          ALERT_RULES=$(cat grafana/alerts/alert-rules.json | \
+            sed "s|__SNS_ARN__|$SNS_ARN|g" | \
+            sed "s|__AWS_REGION__|$REGION|g")
+          
+          HTTP_STATUS=$(curl -s -o /tmp/alert_response.json -w "%{http_code}" \
+            -X PUT "$GRAFANA_URL/api/v1/provisioning/alert-rules" \
+            -H "Authorization: Bearer ${{ steps.api_key.outputs.api_key }}" \
+            -H "Content-Type: application/json" \
+            -d "$ALERT_RULES")
+          echo "Alert rules status: $HTTP_STATUS"
+          cat /tmp/alert_response.json
+
+      # ── Cleanup API key ───────────────────────────────────────────────────
+      - name: Delete Grafana API Key
+        if: always()
+        run: |
+          aws grafana delete-workspace-api-key \
+            --key-name "github-actions-deploy-${{ github.run_id }}" \
+            --workspace-id "${{ steps.grafana_info.outputs.workspace_id }}" \
+            || true
+
+      # ── Summary ───────────────────────────────────────────────────────────
+      - name: Deployment Summary
+        run: |
+          echo "## ✅ Grafana Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Item | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| SNS Contact Point | ✅ Created |" >> $GITHUB_STEP_SUMMARY
+          echo "| Infrastructure Overview Dashboard | ✅ Deployed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Application KPI Dashboard | ✅ Deployed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Alert Rules | ✅ Deployed |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Grafana URL:** ${{ steps.grafana_info.outputs.endpoint }}" >> $GITHUB_STEP_SUMMARY

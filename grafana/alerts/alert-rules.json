@@ -1,0 +1,187 @@
+[
+  {
+    "uid": "ramesh-alert-high-error-rate",
+    "title": "High Application Error Rate",
+    "ruleGroup": "observability-alerts",
+    "folderUID": "observability",
+    "noDataState": "NoData",
+    "execErrState": "Error",
+    "for": "5m",
+    "annotations": {
+      "description": "Application error rate has exceeded threshold. Immediate investigation required.\n\nDashboard: https://grafana.example.com/d/ramesh-infra-overview\nRunbook: https://github.com/YOUR_GITHUB_USERNAME/rameshbabu-observability-aws/blob/main/docs/runbook-high-error-rate.md",
+      "summary": "High error rate detected in {{ $labels.environment }} environment",
+      "owner": "Rameshbabu Lakshminarayana"
+    },
+    "labels": {
+      "severity": "critical",
+      "team": "observability",
+      "environment": "prod"
+    },
+    "data": [
+      {
+        "refId": "A",
+        "datasourceUid": "cloudwatch",
+        "model": {
+          "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/prod",
+          "metricName": "ApplicationErrorCount",
+          "statistics": ["Sum"],
+          "period": "300",
+          "queryMode": "Metrics",
+          "refId": "A"
+        },
+        "relativeTimeRange": { "from": 600, "to": 0 }
+      },
+      {
+        "refId": "B",
+        "datasourceUid": "__expr__",
+        "model": {
+          "type": "reduce",
+          "refId": "B",
+          "expression": "A",
+          "reducer": "sum",
+          "settings": { "mode": "dropNN" }
+        },
+        "relativeTimeRange": { "from": 600, "to": 0 }
+      },
+      {
+        "refId": "C",
+        "datasourceUid": "__expr__",
+        "model": {
+          "type": "threshold",
+          "refId": "C",
+          "expression": "B",
+          "conditions": [
+            { "evaluator": { "params": [5], "type": "gt" }, "operator": { "type": "and" }, "query": { "params": ["C"] } }
+          ]
+        },
+        "relativeTimeRange": { "from": 600, "to": 0 }
+      }
+    ],
+    "notificationSettings": {
+      "receiver": "SNS-Observability-Alerts"
+    }
+  },
+  {
+    "uid": "ramesh-alert-high-latency",
+    "title": "High P99 Request Latency",
+    "ruleGroup": "observability-alerts",
+    "folderUID": "observability",
+    "noDataState": "NoData",
+    "execErrState": "Error",
+    "for": "10m",
+    "annotations": {
+      "description": "P99 request latency has exceeded 2000ms for 10 minutes.\n\nDashboard: https://grafana.example.com/d/ramesh-app-kpi\nPossible causes: DB slow queries, external API timeouts, memory pressure",
+      "summary": "High latency detected — P99 > 2s",
+      "owner": "Rameshbabu Lakshminarayana"
+    },
+    "labels": {
+      "severity": "warning",
+      "team": "observability",
+      "environment": "prod"
+    },
+    "data": [
+      {
+        "refId": "A",
+        "datasourceUid": "cloudwatch",
+        "model": {
+          "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/prod",
+          "metricName": "RequestLatencyMs",
+          "statistics": ["p99"],
+          "period": "300",
+          "refId": "A"
+        },
+        "relativeTimeRange": { "from": 600, "to": 0 }
+      },
+      {
+        "refId": "B",
+        "datasourceUid": "__expr__",
+        "model": {
+          "type": "reduce",
+          "refId": "B",
+          "expression": "A",
+          "reducer": "last"
+        },
+        "relativeTimeRange": { "from": 600, "to": 0 }
+      },
+      {
+        "refId": "C",
+        "datasourceUid": "__expr__",
+        "model": {
+          "type": "threshold",
+          "refId": "C",
+          "expression": "B",
+          "conditions": [
+            { "evaluator": { "params": [2000], "type": "gt" }, "operator": { "type": "and" }, "query": { "params": ["C"] } }
+          ]
+        },
+        "relativeTimeRange": { "from": 600, "to": 0 }
+      }
+    ],
+    "notificationSettings": {
+      "receiver": "SNS-Observability-Alerts"
+    }
+  },
+  {
+    "uid": "ramesh-alert-high-cpu",
+    "title": "High EC2 CPU Utilisation",
+    "ruleGroup": "observability-alerts",
+    "folderUID": "observability",
+    "noDataState": "NoData",
+    "execErrState": "Error",
+    "for": "15m",
+    "annotations": {
+      "description": "EC2 CPU utilisation has been above 80% for 15 minutes. Consider scaling up or investigating runaway processes.",
+      "summary": "EC2 CPU > 80% sustained",
+      "owner": "Rameshbabu Lakshminarayana"
+    },
+    "labels": {
+      "severity": "warning",
+      "team": "observability",
+      "environment": "prod"
+    },
+    "data": [
+      {
+        "refId": "A",
+        "datasourceUid": "cloudwatch",
+        "model": {
+          "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+          "namespace": "AWS/EC2",
+          "metricName": "CPUUtilization",
+          "statistics": ["Average"],
+          "period": "300",
+          "refId": "A"
+        },
+        "relativeTimeRange": { "from": 900, "to": 0 }
+      },
+      {
+        "refId": "B",
+        "datasourceUid": "__expr__",
+        "model": {
+          "type": "reduce",
+          "refId": "B",
+          "expression": "A",
+          "reducer": "mean"
+        },
+        "relativeTimeRange": { "from": 900, "to": 0 }
+      },
+      {
+        "refId": "C",
+        "datasourceUid": "__expr__",
+        "model": {
+          "type": "threshold",
+          "refId": "C",
+          "expression": "B",
+          "conditions": [
+            { "evaluator": { "params": [80], "type": "gt" }, "operator": { "type": "and" }, "query": { "params": ["C"] } }
+          ]
+        },
+        "relativeTimeRange": { "from": 900, "to": 0 }
+      }
+    ],
+    "notificationSettings": {
+      "receiver": "SNS-Observability-Alerts"
+    }
+  }
+]

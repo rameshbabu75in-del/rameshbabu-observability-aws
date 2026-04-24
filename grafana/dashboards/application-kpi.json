@@ -1,0 +1,249 @@
+{
+  "title": "Application KPI Dashboard — Rameshbabu Observability Platform",
+  "uid": "ramesh-app-kpi",
+  "description": "Application business KPIs and golden signals | Author: Rameshbabu Lakshminarayana",
+  "tags": ["application", "kpi", "golden-signals", "slo", "rameshbabu"],
+  "timezone": "Asia/Kolkata",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "custom",
+        "current": { "value": "prod", "text": "prod" },
+        "options": [
+          { "value": "prod", "text": "prod", "selected": true },
+          { "value": "staging", "text": "staging" },
+          { "value": "dev", "text": "dev" }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 3 },
+      "options": {
+        "mode": "markdown",
+        "content": "# 📊 Application KPIs & Golden Signals — `${environment}`\n> SLO Target: **99.9% availability** | Error Budget: **43.8 min/month** | Author: Rameshbabu Lakshminarayana\n> _Latency · Traffic · Errors · Saturation (Google SRE Golden Signals)_"
+      }
+    },
+    {
+      "id": 2,
+      "type": "gauge",
+      "title": "SLO Availability (30d)",
+      "description": "Target: 99.9% | Burns error budget when below threshold",
+      "gridPos": { "x": 0, "y": 3, "w": 6, "h": 6 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 99 },
+              { "color": "green", "value": 99.9 }
+            ]
+          },
+          "unit": "percent",
+          "min": 95,
+          "max": 100
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "showThresholdLabels": true, "showThresholdMarkers": true },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "expression": "100 - (FILL(m1,0) / (FILL(m1,0) + 1000) * 100)",
+          "id": "e1",
+          "metrics": [
+            { "id": "m1", "namespace": "ObservabilityPlatform/${environment}", "metricName": "ApplicationErrorCount", "statistics": ["Sum"], "period": "2592000" }
+          ],
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Traffic (req/min)",
+      "gridPos": { "x": 6, "y": 3, "w": 6, "h": 3 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "fixedColor": "#1f77b4", "mode": "fixed" },
+          "unit": "reqps"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "RequestCount",
+          "statistics": ["Sum"],
+          "period": "60",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Error Budget Remaining",
+      "gridPos": { "x": 6, "y": 6, "w": 6, "h": 3 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 25 },
+              { "color": "green", "value": 50 }
+            ]
+          },
+          "unit": "percent"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "ApplicationErrorCount",
+          "statistics": ["Sum"],
+          "period": "300",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "MTTD (minutes)",
+      "description": "Mean Time to Detect — target <15min",
+      "gridPos": { "x": 12, "y": 3, "w": 6, "h": 3 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 15 },
+              { "color": "red", "value": 30 }
+            ]
+          },
+          "unit": "m"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Active Alerts",
+      "gridPos": { "x": 12, "y": 6, "w": 6, "h": 3 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          }
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "MTTR (minutes)",
+      "description": "Mean Time to Resolve — target <45min (from 3hrs baseline)",
+      "gridPos": { "x": 18, "y": 3, "w": 6, "h": 6 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 45 },
+              { "color": "red", "value": 120 }
+            ]
+          },
+          "unit": "m"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Golden Signal — Errors & Latency (Correlated)",
+      "gridPos": { "x": 0, "y": 9, "w": 24, "h": 9 },
+      "datasource": { "type": "cloudwatch", "uid": "cloudwatch" },
+      "fieldConfig": {
+        "defaults": { "custom": { "lineWidth": 2 } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Error Count" },
+            "properties": [
+              { "id": "custom.axisPlacement", "value": "left" },
+              { "id": "color", "value": { "fixedColor": "#d62728", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "P99 Latency (ms)" },
+            "properties": [
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "color", "value": { "fixedColor": "#ff7f0e", "mode": "fixed" } },
+              { "id": "unit", "value": "ms" }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "legend": { "displayMode": "table", "placement": "right", "calcs": ["mean", "max", "last"] }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "ApplicationErrorCount",
+          "statistics": ["Sum"],
+          "period": "300",
+          "refId": "A",
+          "alias": "Error Count"
+        },
+        {
+          "datasource": { "type": "cloudwatch" },
+          "namespace": "ObservabilityPlatform/${environment}",
+          "metricName": "RequestLatencyMs",
+          "statistics": ["p99"],
+          "period": "300",
+          "refId": "B",
+          "alias": "P99 Latency (ms)"
+        }
+      ]
+    }
+  ]
+}
