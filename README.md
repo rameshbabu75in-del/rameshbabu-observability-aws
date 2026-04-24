@@ -191,3 +191,4 @@ Senior Observability Engineer | Cloud SRE | AIOps Architect
 
 ---
 
+![CI](https://github.com/rameshbabu75in-del/rameshbabu-observability-aws/actions/workflows/deploy-infra.yml/badge.svg)
